@@ -1,0 +1,25 @@
+assert_lefthook_installed: true
+
+commit-msg:
+  jobs:
+    - name: "Validate commit message"
+      run: bunx commitlint --edit {1}
+
+pre-commit:
+  parallel: false
+  jobs:
+    - name: "Type-check and build"
+      glob: "{src/**,prisma/**,package.json,bun.lock,tsconfig.json,nest-cli.json,scripts/validate-staged.ts}"
+      run: bun scripts/validate-staged.ts
+    - name: "Format and lint"
+      group:
+        piped: true
+        jobs:
+          - name: Biome
+            glob: "*.{js,mjs,cjs,ts,json,jsonc}"
+            run: bunx @biomejs/biome check --formatter-enabled=false --diagnostic-level=error --files-ignore-unknown=true --no-errors-on-unmatched --write --unsafe {staged_files}
+            stage_fixed: true
+          - name: Bun fmt
+            glob: "*.{cjs,js,json,jsonc,md,mjs,ts,yaml,yml}"
+            run: bun fmt --ignore-unknown --no-error-on-unmatched-pattern {staged_files}
+            stage_fixed: true

@@ -1,16 +1,19 @@
 {
-	"name": "backend",
+	"name": "rastrewin-backend",
 	"version": "0.1.0",
 	"private": true,
 	"scripts": {
 		"build": "nest build",
-		"check-types": "bun check",
+		"check-types": "tsc --noEmit",
 		"db:push": "prisma db push",
 		"db:seed": "tsx --env-file=.env prisma/seed.ts",
 		"db:seed-admin": "tsx --env-file=.env prisma/seed-admin.ts",
 		"db:studio": "prisma studio",
 		"dev": "nest start --watch",
+		"format": "bun fmt",
 		"generate": "prisma generate",
+		"lint": "biome check --formatter-enabled=false --diagnostic-level=error .",
+		"prepare": "lefthook install || true",
 		"start": "node dist/main"
 	},
 	"dependencies": {
@@ -28,13 +31,20 @@
 		"rxjs": "^7.8.1"
 	},
 	"devDependencies": {
+		"@biomejs/biome": "~2.4.16",
+		"@commitlint/cli": "^20.5.3",
+		"@commitlint/config-conventional": "^20.5.3",
+		"@commitlint/types": "^20.5.0",
+		"@hyoretsu/configs": "1.2.33",
 		"@nestjs/cli": "^11.0.0",
 		"@types/express": "^5.0.0",
 		"@types/jsonwebtoken": "^9.0.10",
 		"@types/node": "^22.0.0",
 		"@types/nodemailer": "^8.0.2",
+		"lefthook": "^2.1.9",
 		"prisma": "^5.22.0",
 		"tsx": "^4.19.0",
 		"typescript": "^5.6.0"
-	}
+	},
+	"packageManager": "bun@1.4.4"
 }

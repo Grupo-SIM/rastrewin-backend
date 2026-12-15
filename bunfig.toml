@@ -1,0 +1,25 @@
+telemetry = false
+
+[install]
+# Supply chain: refuse versions published less than 1 day ago.
+minimumReleaseAge = 86400
+
+[run]
+bun = true
+
+[fmt]
+printWidth = 110
+useTabs = true
+tabWidth = 4
+semi = true
+singleQuote = false
+arrowParens = "avoid"
+trailingComma = "all"
+endOfLine = "lf"
+editorconfig = true
+sortPackageJson = false
+ignorePatterns = ["dist/", "generated/", "prisma/migrations/"]
+
+[[fmt.overrides]]
+files = ["*.yaml", "*.yml"]
+options = { useTabs = false, tabWidth = 2 }
