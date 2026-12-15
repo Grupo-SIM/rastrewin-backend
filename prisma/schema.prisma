@@ -1,0 +1,128 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  name               String
+  email              String    @unique
+  cpf                String
+  phone              String
+  city               String
+  pix                String?
+  plan               String
+  pendingPlan        String? // plano escolhido por quem já tem plano ATIVO; vira o plano quando o pagamento for aprovado
+  role               String    @default("USER") // USER | ADMIN
+  password           String? // hash bcrypt; definido quando o pagamento é confirmado (envia por e-mail)
+  status             String    @default("PENDING") // PENDING | ACTIVE | EXPIRED
+  paidAt             DateTime?
+  expiresAt          DateTime? // paidAt + 1 ano; vencido sem renovar = volta pra tela de assinatura expirada
+  simpayOrderId      String?   @unique // orderId da última cobrança aprovada (idempotência por renovação)
+  tracking           Json? // origem do visitante no cadastro (src = trck_user_id, utm_*, fbc, fbp, aff = afiliado), repassada ao track com a venda
+  phoneVerified      Boolean   @default(false) // validado por OTP reverso via WhatsApp
+  otpCode            String? // código que o usuário precisa mandar pro WhatsApp do rastrewin
+  resetCodeHash      String? // HMAC do código de 6 dígitos enviado por e-mail na recuperação de senha
+  resetCodeExpiresAt DateTime?
+  resetAttempts      Int       @default(0) // erros de código na janela de 1 h (resetWindowStart); NÃO zera ao pedir código novo
+  resetWindowStart   DateTime? // início da janela de 1 h que conta resetAttempts
+  registrationTokenHash String? // SHA-256 do código que o navegador recebe no cadastro; só quem o tem reenvia o cadastro de quem ainda não pagou
+  tokenVersion       Int       @default(0) // sobe ao trocar/redefinir a senha: derruba todos os JWT já emitidos
+  totpSecret         String? // segredo TOTP (2FA) do admin; só vale com totpEnabled
+  totpEnabled        Boolean   @default(false)
+  totpLastStep       Int? // último passo de 30 s aceito (um código não vale duas vezes)
+  createdAt          DateTime  @default(now())
+  entries            Entry[]
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model Raffle {
+  id               String   @id @default(cuid())
+  title            String
+  prize            String
+  site             String
+  siteColor        String
+  siteEmoji        String
+  seed             Int
+  baseCount        Int
+  endsAt           DateTime
+  winnerName       String?
+  winnerUserId     String?
+  // sem uso: eram da aba "inelegíveis" (removida). Mantidas para o `db push` não tentar apagar colunas que já existem em prod.
+  winnerIneligible Boolean  @default(false)
+  ineligibleReason String?
+  createdAt        DateTime @default(now())
+  entries          Entry[]
+  slot             Int? // posição na agenda de sorteios (ver src/schedule.ts); nula nos criados antes dela. Sem @unique de propósito: o `db push` do deploy recusa constraint nova sem --accept-data-loss
+  bucket           Int      @default(0) // 0..4999: o plano enxerga o sorteio se bucket < limite diário do plano
+
+  @@index([endsAt])
+  // "Prêmios ganhos" do cliente (resumo e aba "Ganhei"): sem ele, cada contagem varre a tabela inteira.
+  @@index([winnerUserId])
+  // Sorteios encerrados ainda sem ganhador (ensureWinners): acha os poucos pendentes sem varrer a tabela.
+  @@index([winnerName, endsAt])
+  @@index([createdAt])
+  @@index([slot])
+}
+
+/// Estado do feed. key 'slot' = última posição da agenda já gravada como sorteio (src/schedule.ts).
+model FeedState {
+  key       String   @id
+  position  Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model Entry {
+  id        String   @id @default(cuid())
+  userId    String
+  raffleId  String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  raffle    Raffle   @relation(fields: [raffleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, raffleId])
+}
+
+/// Repasses de venda ao track que ainda não foram entregues (TrackRelayService).
+/// A linha é apagada quando o track confirma; nextAttemptAt nulo = desistiu (erro definitivo ou tentativas esgotadas).
+model TrackRelay {
+  eventId       String    @id // eventId do SimIntPay (o track também deduplica por ele)
+  body          String // JSON exato repassado; assinado com TRACK_WEBHOOK_SECRET a cada envio
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @default(now())
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([nextAttemptAt])
+}
+
+// Pedido do titular (LGPD art. 18): ACCESS (ver os dados) ou DELETE (exclusão). Só é executado depois
+// que a pessoa abre o link enviado ao email e confirma (token de uso único, guardado só como HMAC, 30 min).
+model PrivacyRequest {
+  id          String    @id @default(cuid())
+  type        String // ACCESS | DELETE
+  email       String
+  phone       String? // informado no formulário; só é usado se for o telefone do cadastro desse email
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  completedAt DateTime?
+  summary     Json? // contagens do que foi apagado (DELETE); nunca os dados em si
+  createdAt   DateTime  @default(now())
+
+  @@index([email, createdAt])
+}
+
+/// Eventos de venda do SimIntPay que já liberaram um plano. Uma reentrega antiga (pedido já substituído por
+/// uma renovação) não pode estender o plano de novo.
+model ProcessedEvent {
+  eventId     String   @id
+  processedAt DateTime @default(now())
+}

@@ -1,0 +1,16 @@
+{
+	"countBands": [
+		{ "max": 10000, "min": 5000, "weight": 30 },
+		{ "max": 50000, "min": 10001, "weight": 25 },
+		{ "max": 150000, "min": 50001, "weight": 20 },
+		{ "max": 250000, "min": 150001, "weight": 20 },
+		{ "max": 299800, "min": 250001, "weight": 5 }
+	],
+	"growth": { "max": 5000, "min": 200 },
+	"maxIncreasePerTick": 20,
+	"maximumCount": 300000,
+	"minimumLiveCount": 5000,
+	"seed": 20261212,
+	"simulated": true,
+	"version": 2
+}
