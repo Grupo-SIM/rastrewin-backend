@@ -131,24 +131,30 @@ export class AdminController {
 		return { defaultText: WA_DEFAULT, isDefault: false, text: dto.text };
 	}
 
-	/** Busca leve de clientes para o seletor de ganhador (no máximo 50 por chamada). */
+	/** Busca leve de clientes para o seletor de ganhador (no máximo 50 por chamada); `payment=paid` lista só pagantes com acesso ativo. */
 	@Get("users/options")
-	async userOptions(@Query("q") q = "") {
+	async userOptions(@Query("q") q = "", @Query("payment") payment = "all") {
 		const term = q.trim().slice(0, 100);
+		const byPayment = paymentWhere(payment, new Date());
 		const rows = await this.prisma.user.findMany({
 			orderBy: { name: "asc" },
 			select: { email: true, id: true, name: true, plan: true },
 			take: 50,
 			where: {
 				role: { not: "ADMIN" },
-				...(term
-					? {
-							OR: [
-								{ name: { contains: term, mode: "insensitive" } },
-								{ email: { contains: term, mode: "insensitive" } },
-							],
-						}
-					: {}),
+				AND: [
+					...(byPayment ? [byPayment] : []),
+					...(term
+						? [
+								{
+									OR: [
+										{ name: { contains: term, mode: "insensitive" as const } },
+										{ email: { contains: term, mode: "insensitive" as const } },
+									],
+								},
+							]
+						: []),
+				],
 			},
 		});
 		return rows.map(u => ({ email: u.email, id: u.id, name: u.name, plan: u.plan }));
