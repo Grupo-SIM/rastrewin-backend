@@ -23,9 +23,13 @@ export interface CheckoutPrefill {
 	phone: string;
 	/** Origem guardada no cadastro (User.tracking): daqui sai o código do afiliado (aff). */
 	tracking?: unknown;
+	/** Último pedido pago (User.simpayOrderId): com ele, a próxima compra é recompra. */
+	simpayOrderId?: string | null;
 }
 
-/** Link de checkout do plano com nome, e-mail, CPF e telefone já informados (?name=&email=&document=&phone=). */
+/** Link de checkout do plano com nome, e-mail, CPF e telefone já informados (?name=&email=&document=&phone=).
+ * Para os eventos que o checkout manda à Meta: `cid` = plano (mesmo id do InitiateCheckout do site) e `renewal=1` em
+ * recompra, que não é venda nova (mesma regra do webhook, em PaymentsController). */
 export function checkoutUrlWithPrefill(plan: string, prefill: CheckoutPrefill) {
 	const base = checkoutUrlFor(plan);
 	if (!base) return undefined;
@@ -36,6 +40,8 @@ export function checkoutUrlWithPrefill(plan: string, prefill: CheckoutPrefill) {
 	url.searchParams.set("phone", prefill.phone.replace(/\D/g, ""));
 	const aff = sanitizeTracking(prefill.tracking)?.aff;
 	if (aff) url.searchParams.set("aff", aff);
+	url.searchParams.set("cid", plan);
+	if (prefill.simpayOrderId) url.searchParams.set("renewal", "1");
 	return url.toString();
 }
 
