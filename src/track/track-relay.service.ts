@@ -18,8 +18,8 @@ type SendResult = { ok: true } | { ok: false; error: string; retry: boolean };
 /**
  * Repassa ao track.rastrewin.com cada evento de venda recebido do SimIntPay, no MESMO formato
  * (o track valida o contrato da API de vendas), assinado com TRACK_WEBHOOK_SECRET.
- * - tracking: o do checkout tem prioridade; o guardado no cadastro preenche o que faltar
- *   (o checkout do SimIntPay ainda não repassa src/UTM).
+ * - tracking: o do checkout tem prioridade; o guardado no cadastro preenche o que faltar.
+ *   O checkout do SimIntPay repassa src, UTMs, fbc, fbp, fbclid, aff, consent, test, ic e cid.
  * - renewal: recompra de quem já tinha pago. O track grava, mas não envia à Meta/GA4.
  * - plan: plano do cadastro (basico, pro, vip), usado pelo track como id do produto na Meta e no GA4.
  *

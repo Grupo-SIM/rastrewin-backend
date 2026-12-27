@@ -4,6 +4,7 @@ import { Prisma, type User } from "@prisma/client";
 import { hmacFor } from "../auth/secrets.util";
 import { EmailService } from "../email/email.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { callSimintPayPrivacyErase } from "./simintpay-privacy.client";
 import { callTrackPrivacy } from "./track-privacy.client";
 
 const TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -151,6 +152,13 @@ export class PrivacyService {
 			this.logger.warn(`Exclusão ${id}: track falhou (${track.error})`);
 			throw new BadGatewayException(
 				"Não conseguimos concluir a exclusão agora. Tente de novo em alguns minutos.",
+			);
+		}
+		// SimIntPay checkout: apaga IP/navegador das cobranças e cancela eventos ainda não enviados à Meta.
+		const simintpay = await callSimintPayPrivacyErase(email, phone);
+		if (!simintpay.ok) {
+			this.logger.warn(
+				`Exclusão ${id}: SimIntPay checkout falhou (${simintpay.error}); os dados saem na limpeza automática`,
 			);
 		}
 		let account = { cadastro_anonimizado: false, participacoes_apagadas: 0, repasses_apagados: 0 };
