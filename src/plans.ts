@@ -38,8 +38,10 @@ export function checkoutUrlWithPrefill(plan: string, prefill: CheckoutPrefill) {
 	url.searchParams.set("email", prefill.email.trim());
 	url.searchParams.set("document", prefill.cpf.replace(/\D/g, ""));
 	url.searchParams.set("phone", prefill.phone.replace(/\D/g, ""));
-	const aff = sanitizeTracking(prefill.tracking)?.aff;
+	const tracking = sanitizeTracking(prefill.tracking);
+	const aff = tracking?.aff;
 	if (aff) url.searchParams.set("aff", aff);
+	if (tracking?.consent === "rejected") url.searchParams.set("consent", "rejected");
 	url.searchParams.set("cid", plan);
 	if (prefill.simpayOrderId) url.searchParams.set("renewal", "1");
 	return url.toString();
