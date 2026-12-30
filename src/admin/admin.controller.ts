@@ -21,6 +21,7 @@ import { planLimit } from "../plans";
 import { PrismaService } from "../prisma/prisma.service";
 import { RECENT_WINNERS, reservedNames } from "../raffles/raffles.controller";
 import { toAdminUser } from "../users/user.view";
+import { ANY_AFFILIATE, affiliateOf, affiliateWhere, countAffiliates, dateWhere } from "./client-filters";
 import { DELETE_BLOCK_MESSAGE, deleteBlockOf, neverPaidWhere } from "./delete-client";
 import { recentFirst } from "./recent-first";
 
@@ -141,7 +142,6 @@ export class AdminController {
 			select: { email: true, id: true, name: true, plan: true },
 			take: 50,
 			where: {
-				role: { not: "ADMIN" },
 				AND: [
 					...(byPayment ? [byPayment] : []),
 					...(term
@@ -155,6 +155,7 @@ export class AdminController {
 							]
 						: []),
 				],
+				role: { not: "ADMIN" },
 			},
 		});
 		return rows.map(u => ({ email: u.email, id: u.id, name: u.name, plan: u.plan }));
@@ -162,8 +163,9 @@ export class AdminController {
 
 	/**
 	 * Clientes paginados (`limit` até 100; 5000 só para exportar CSV). Filtros no servidor: `q` (nome, e-mail, CPF,
-	 * telefone ou Pix), `plan`, `payment` (`paid`, `pending` ou `expired`, ver `paymentWhere`) e `winners=1` (só
-	 * quem já ganhou). Devolve também as contagens para a tela.
+	 * telefone ou Pix), `plan`, `payment` (`paid`, `pending` ou `expired`, ver `paymentWhere`), `winners=1` (só
+	 * quem já ganhou), `from`/`to` (dias de Brasília, ver `dateWhere`) e `affiliate` (ver `affiliateWhere`).
+	 * Devolve também as contagens para a tela: cada seletor conta com os outros filtros aplicados.
 	 */
 	@Get("users")
 	async users(
@@ -176,8 +178,13 @@ export class AdminController {
 		@Query("offset") offset = "0",
 		@Query("limit") limit = "50",
 		@Query("export") exportAll = "",
+		@Query("from") from = "",
+		@Query("to") to = "",
+		@Query("affiliate") affiliate = "",
 	) {
 		const term = q.trim().slice(0, 100);
+		const byDate = dateWhere(from, to);
+		const byAffiliate = affiliateWhere(affiliate);
 		// sorteios já encerrados em que algum cliente foi o ganhador
 		const wonRows = await this.prisma.raffle.groupBy({
 			_count: { _all: true },
@@ -192,14 +199,17 @@ export class AdminController {
 		const cityWhere = city !== "all" ? { city: { equals: city, mode: "insensitive" as const } } : {};
 		const now = new Date();
 		const byPayment = paymentWhere(payment, now);
-		// o filtro de pagamento e a busca usam OR: ficam em AND para não se sobrescreverem
-		const payWhere = byPayment ? { AND: [byPayment] } : {};
+		// os filtros de pagamento e de data e a busca usam OR: ficam em AND para não se sobrescreverem
+		const dateAnd = byDate ? [byDate] : [];
+		const originAnd = [...dateAnd, ...(byAffiliate ? [byAffiliate] : [])];
+		const payAnd = byPayment ? [byPayment] : [];
 		const where = {
 			...planWhere,
 			...cityWhere,
 			...(winners === "1" ? { id: { in: winnerIds } } : {}),
 			AND: [
-				...(byPayment ? [byPayment] : []),
+				...payAnd,
+				...originAnd,
 				...(term
 					? [
 							{
@@ -215,7 +225,9 @@ export class AdminController {
 		const l = Math.min(exportAll ? 5000 : 100, Math.max(1, Number(limit) || 50));
 		// Quem vê (e leva) o CPF e o Pix de todos os clientes fica registrado.
 		if (exportAll) this.logger.warn(`Exportação de clientes pelo admin ${req.auth.sub}: até ${l} linhas`);
-		const clientWhere = { role: { not: "ADMIN" }, ...cityWhere };
+		const clientWhere = { role: { not: "ADMIN" }, ...cityWhere, AND: originAnd };
+		// o seletor de afiliado conta com todos os outros filtros, menos o próprio
+		const affiliateBase = { ...planWhere, ...cityWhere, AND: [...payAnd, ...dateAnd] };
 		// O Prisma não ordena por "pago em, senão cadastrado em": ordena só as datas e busca a página pelos ids.
 		const pageUsers = async () => {
 			const keys = await this.prisma.user.findMany({
@@ -229,28 +241,47 @@ export class AdminController {
 			const byId = new Map(rows.map(r => [r.id, r]));
 			return ids.flatMap(id => byId.get(id) ?? []);
 		};
-		const [users, total, byPlanStatus, pastDue, byCity, winnerClients] = await Promise.all([
-			pageUsers(),
-			this.prisma.user.count({ where }),
-			this.prisma.user.groupBy({ _count: { _all: true }, by: ["plan", "status"], where: clientWhere }),
-			// ativos com o plano já vencido contam como expirados
-			this.prisma.user.groupBy({
-				_count: { _all: true },
-				by: ["plan"],
-				where: { ...clientWhere, expiresAt: { lte: now }, status: "ACTIVE" },
-			}),
-			this.prisma.user.groupBy({
-				_count: { _all: true },
-				by: ["city"],
-				where: { ...planWhere, ...payWhere, city: { not: "" } },
-			}),
-			this.prisma.user.findMany({
-				select: { id: true },
-				where: { id: { in: winnerIds }, ...planWhere, ...payWhere, ...cityWhere },
-			}),
-		]);
+		const [users, total, byPlanStatus, pastDue, byCity, winnerClients, affiliateTotal, affiliateRows] =
+			await Promise.all([
+				pageUsers(),
+				this.prisma.user.count({ where }),
+				this.prisma.user.groupBy({
+					_count: { _all: true },
+					by: ["plan", "status"],
+					where: clientWhere,
+				}),
+				// ativos com o plano já vencido contam como expirados
+				this.prisma.user.groupBy({
+					_count: { _all: true },
+					by: ["plan"],
+					where: { ...clientWhere, expiresAt: { lte: now }, status: "ACTIVE" },
+				}),
+				this.prisma.user.groupBy({
+					_count: { _all: true },
+					by: ["city"],
+					where: { ...planWhere, AND: [...payAnd, ...originAnd], city: { not: "" } },
+				}),
+				this.prisma.user.findMany({
+					select: { id: true },
+					where: {
+						id: { in: winnerIds },
+						...planWhere,
+						...cityWhere,
+						AND: [...payAnd, ...originAnd],
+					},
+				}),
+				this.prisma.user.count({ where: affiliateBase }),
+				// o Prisma não agrupa por um campo de dentro do JSON: busca só quem tem afiliado e conta aqui
+				this.prisma.user.findMany({
+					select: { tracking: true },
+					where: {
+						...affiliateBase,
+						AND: [...affiliateBase.AND, affiliateWhere(ANY_AFFILIATE) ?? {}],
+					},
+				}),
+			]);
 		// Contagem por plano e situação: serve ao seletor de plano (respeita o pagamento escolhido), ao de
-		// pagamento (respeita o plano escolhido) e ao total da aba (como antes, só a cidade).
+		// pagamento (respeita o plano escolhido) e ao total da aba (cidade, data e afiliado).
 		const perPlan = new Map<string, Record<Payment | "all", number>>();
 		const add = (p: string, key: Payment | "all", n: number) => {
 			const c = perPlan.get(p) ?? { all: 0, expired: 0, paid: 0, pending: 0 };
@@ -315,6 +346,11 @@ export class AdminController {
 		for (const w of won)
 			winsOf.set(w.winnerUserId as string, [...(winsOf.get(w.winnerUserId as string) ?? []), w]);
 		return {
+			affiliateCounts: {
+				all: affiliateTotal,
+				codes: countAffiliates(affiliateRows),
+				none: affiliateTotal - affiliateRows.length,
+			},
 			cityCounts: [...cities.values()].sort(
 				(a, b) => b.count - a.count || a.city.localeCompare(b.city, "pt-BR"),
 			),
@@ -323,6 +359,7 @@ export class AdminController {
 				const deleteBlock = deleteBlockOf(u, winnerIdsOnPage.has(u.id));
 				return {
 					...toAdminUser(u),
+					affiliate: affiliateOf(u.tracking),
 					canDelete: deleteBlock === null,
 					deleteBlock,
 					limit: planLimit(u.plan),

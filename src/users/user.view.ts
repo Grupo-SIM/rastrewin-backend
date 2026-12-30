@@ -20,7 +20,7 @@ export function toPublicUser(u: User) {
 	};
 }
 
-/** O que o ADMIN vê de um cliente: o cadastro completo, sem senha, códigos, 2FA nem rastreamento. */
+/** O que o ADMIN vê de um cliente: o cadastro completo, sem senha, códigos, 2FA nem rastreamento (o código do afiliado a lista acrescenta). */
 export function toAdminUser(u: User) {
 	return {
 		...toPublicUser(u),
